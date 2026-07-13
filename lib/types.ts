@@ -20,6 +20,34 @@ export const STATUS_TIMELINE: ApplicationStatus[] = [
   'Accepted',
 ]
 
+// ─── SEN ─────────────────────────────────────────────────────────────────────
+
+export type SenCategory =
+  | 'Visual'
+  | 'Hearing'
+  | 'Physical'
+  | 'Intellectual'
+  | 'Autism Spectrum'
+  | 'Other'
+
+export const SEN_CATEGORIES: SenCategory[] = [
+  'Visual',
+  'Hearing',
+  'Physical',
+  'Intellectual',
+  'Autism Spectrum',
+  'Other',
+]
+
+export interface SenInfo {
+  hasSen: boolean
+  category?: SenCategory
+  /** dummy filename stored on submission, e.g. "sen-supporting-document.pdf" */
+  supportingDocument?: string
+}
+
+// ─── School ───────────────────────────────────────────────────────────────────
+
 export interface School {
   id: string
   name: string
@@ -28,8 +56,16 @@ export interface School {
   town: string
   /** suburbs that fall within this school's catchment zone */
   catchment: string[]
-  /** capacity and current filled seats per grade */
-  grades: Record<string, { capacity: number; filled: number }>
+  /** capacity and current filled seats per grade (includes optional SEN quota) */
+  grades: Record<
+    string,
+    {
+      capacity: number
+      filled: number
+      senCapacity?: number
+      senFilled?: number
+    }
+  >
 }
 
 export interface Learner {
@@ -57,6 +93,17 @@ export interface Address {
   region: string
 }
 
+export type DocumentStatus =
+  | 'Pending Review'
+  | 'Verified'
+  | 'Flagged'
+  | 'Alternative – Needs Manual Verification'
+
+export interface DocumentReview {
+  status: DocumentStatus
+  comment: string
+}
+
 export interface Application {
   id: string
   learner: Learner
@@ -65,7 +112,10 @@ export interface Application {
   /** ordered list of preferred school ids (max 3) */
   preferences: string[]
   documents: string[]
+  documentReviews?: Record<string, DocumentReview>
   hasSibling: boolean
+  /** SEN information collected during the application wizard */
+  sen?: SenInfo
   submittedAt: number
   status: ApplicationStatus
   assignedSchoolId: string | null
@@ -73,6 +123,7 @@ export interface Application {
   /** owning parent account email */
   ownerEmail: string
 }
+
 
 export interface Notification {
   id: string
@@ -98,3 +149,21 @@ export interface ParentAccount {
   email: string
   password: string
 }
+
+export type DisputeType = 'Catchment' | 'Proof of Residence' | 'Placement Decision' | 'Other'
+
+export interface DisputeCase {
+  id: string
+  reference: string // Application ID
+  type: DisputeType
+  description: string
+  level: 'School' | 'Directorate'
+  officer: string
+  opened: string // YYYY-MM-DD
+  targetResolution: string // YYYY-MM-DD
+  resolutionNotes: string
+  status: 'Open' | 'Resolved'
+  targetSchoolId: string | null
+  documentName?: string
+}
+

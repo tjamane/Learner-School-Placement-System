@@ -16,6 +16,7 @@ import {
   SEED_EXCEPTIONS,
   SEED_NOTIFICATIONS,
   SEED_PARENTS,
+  SEED_DISPUTES,
 } from './data'
 import type {
   Application,
@@ -25,6 +26,10 @@ import type {
   ParentAccount,
   Role,
   School,
+  DocumentStatus,
+  DocumentReview,
+  SenInfo,
+  DisputeCase,
 } from './types'
 
 export interface Session {
@@ -41,6 +46,7 @@ interface NewApplicationInput {
   preferences: string[]
   documents: string[]
   hasSibling: boolean
+  sen?: SenInfo
 }
 
 interface AppState {
@@ -50,6 +56,7 @@ interface AppState {
   applications: Application[]
   notifications: Notification[]
   exceptions: ExceptionCase[]
+  disputes: DisputeCase[]
 }
 
 interface AppContextValue extends AppState {
@@ -67,8 +74,15 @@ interface AppContextValue extends AppState {
   flagIssue: (appId: string, reason: string) => void
   resolveException: (excId: string, approve: boolean, note: string) => void
   configureCapacity: (schoolId: string, grade: string, capacity: number) => void
+  configureSenCapacity: (schoolId: string, grade: string, senCapacity: number) => void
   markNotificationsRead: (email: string) => void
   schoolById: (id: string | null) => School | undefined
+  updateDocumentReviewStatus: (appId: string, docName: string, status: DocumentStatus, comment: string) => void
+  raiseDispute: (ref: string, type: DisputeCase['type'], description: string, documentName?: string) => void
+  escalateDispute: (id: string) => void
+  updateDisputeNotes: (id: string, notes: string) => void
+  assignDisputeOfficer: (id: string, officer: string) => void
+  resolveDispute: (id: string, notes?: string) => void
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
@@ -81,14 +95,30 @@ function clone<T>(v: T): T {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(() => ({
-    session: null,
-    parents: clone(SEED_PARENTS),
-    schools: clone(SCHOOLS),
-    applications: clone(SEED_APPLICATIONS),
-    notifications: clone(SEED_NOTIFICATIONS),
-    exceptions: clone(SEED_EXCEPTIONS),
-  }))
+  const [state, setState] = useState<AppState>(() => {
+    const seedApps = clone(SEED_APPLICATIONS).map((app) => {
+      if (!app.documentReviews) {
+        app.documentReviews = {}
+        app.documents.forEach((doc) => {
+          const isAlternative = !['birth-certificate.pdf', 'proof-of-residence.pdf', 'school-report.pdf', 'sen-supporting-document.pdf'].includes(doc)
+          app.documentReviews![doc] = {
+            status: isAlternative ? 'Alternative – Needs Manual Verification' : 'Pending Review',
+            comment: '',
+          }
+        })
+      }
+      return app
+    })
+    return {
+      session: null,
+      parents: clone(SEED_PARENTS),
+      schools: clone(SCHOOLS),
+      applications: seedApps,
+      notifications: clone(SEED_NOTIFICATIONS),
+      exceptions: clone(SEED_EXCEPTIONS),
+      disputes: clone(SEED_DISPUTES),
+    }
+  })
 
   const schoolById = useCallback(
     (id: string | null) => state.schools.find((s) => s.id === id) ?? undefined,
@@ -171,9 +201,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const id = nextId('APP')
     setState((prev) => {
       const owner = prev.session?.email ?? input.guardian.email
+      const documentReviews: Record<string, DocumentReview> = {}
+      input.documents.forEach((doc) => {
+        const isAlternative = !['birth-certificate.pdf', 'proof-of-residence.pdf', 'school-report.pdf', 'sen-supporting-document.pdf'].includes(doc)
+        documentReviews[doc] = {
+          status: isAlternative ? 'Alternative – Needs Manual Verification' : 'Pending Review',
+          comment: '',
+        }
+      })
       const application: Application = {
         id,
         ...input,
+        sen: input.sen,
+        documentReviews,
         submittedAt: Date.now(),
         status: 'Submitted',
         assignedSchoolId: null,
@@ -495,6 +535,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const configureSenCapacity = useCallback(
+    (schoolId: string, grade: string, senCapacity: number) => {
+      setState((prev) => {
+        const schools = clone(prev.schools)
+        const school = schools.find((s) => s.id === schoolId)
+        if (school?.grades[grade]) {
+          school.grades[grade].senCapacity = Math.max(0, senCapacity)
+        }
+        return { ...prev, schools }
+      })
+    },
+    [],
+  )
+
   const markNotificationsRead = useCallback((email: string) => {
     setState((prev) => ({
       ...prev,
@@ -503,6 +557,107 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ),
     }))
   }, [])
+
+  const updateDocumentReviewStatus = useCallback(
+    (appId: string, docName: string, status: DocumentStatus, comment: string) => {
+      setState((prev) => {
+        const applications = clone(prev.applications)
+        const app = applications.find((a) => a.id === appId)
+        if (!app) return prev
+        if (!app.documentReviews) {
+          app.documentReviews = {}
+        }
+        app.documentReviews[docName] = { status, comment }
+        return { ...prev, applications }
+      })
+    },
+    [],
+  )
+
+  const raiseDispute = useCallback(
+    (ref: string, type: DisputeCase['type'], description: string, documentName?: string) => {
+      setState((prev) => {
+        const app = prev.applications.find((a) => a.id === ref)
+        const targetSchoolId = app ? (app.assignedSchoolId || app.preferences[0] || null) : null
+        
+        // Target resolution is 7 days from now (2026-07-13 + 7 = 2026-07-20)
+        const newDispute: DisputeCase = {
+          id: nextId('DISP'),
+          reference: ref,
+          type,
+          description,
+          level: 'School',
+          officer: 'Unassigned',
+          opened: '2026-07-13',
+          targetResolution: '2026-07-20',
+          resolutionNotes: '',
+          status: 'Open',
+          targetSchoolId,
+          documentName,
+        }
+        return {
+          ...prev,
+          disputes: [...prev.disputes, newDispute],
+        }
+      })
+    },
+    [],
+  )
+
+  const escalateDispute = useCallback(
+    (disputeId: string) => {
+      setState((prev) => {
+        const disputes = clone(prev.disputes)
+        const d = disputes.find((disp) => disp.id === disputeId)
+        if (!d) return prev
+        d.level = 'Directorate'
+        return { ...prev, disputes }
+      })
+    },
+    [],
+  )
+
+  const updateDisputeNotes = useCallback(
+    (disputeId: string, notes: string) => {
+      setState((prev) => {
+        const disputes = clone(prev.disputes)
+        const d = disputes.find((disp) => disp.id === disputeId)
+        if (!d) return prev
+        d.resolutionNotes = notes
+        return { ...prev, disputes }
+      })
+    },
+    [],
+  )
+
+  const assignDisputeOfficer = useCallback(
+    (disputeId: string, officer: string) => {
+      setState((prev) => {
+        const disputes = clone(prev.disputes)
+        const d = disputes.find((disp) => disp.id === disputeId)
+        if (!d) return prev
+        d.officer = officer
+        return { ...prev, disputes }
+      })
+    },
+    [],
+  )
+
+  const resolveDispute = useCallback(
+    (disputeId: string, notes?: string) => {
+      setState((prev) => {
+        const disputes = clone(prev.disputes)
+        const d = disputes.find((disp) => disp.id === disputeId)
+        if (!d) return prev
+        d.status = 'Resolved'
+        if (notes !== undefined) {
+          d.resolutionNotes = notes
+        }
+        return { ...prev, disputes }
+      })
+    },
+    [],
+  )
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -521,8 +676,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flagIssue,
       resolveException,
       configureCapacity,
+      configureSenCapacity,
       markNotificationsRead,
       schoolById,
+      updateDocumentReviewStatus,
+      raiseDispute,
+      escalateDispute,
+      updateDisputeNotes,
+      assignDisputeOfficer,
+      resolveDispute,
     }),
     [
       state,
@@ -540,8 +702,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flagIssue,
       resolveException,
       configureCapacity,
+      configureSenCapacity,
       markNotificationsRead,
       schoolById,
+      updateDocumentReviewStatus,
+      raiseDispute,
+      escalateDispute,
+      updateDisputeNotes,
+      assignDisputeOfficer,
+      resolveDispute,
     ],
   )
 

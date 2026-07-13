@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Check,
   X,
+  AlertCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useApp } from '@/lib/store'
@@ -31,12 +32,21 @@ export default function ParentPortal() {
     session,
     applications,
     notifications,
+    disputes,
     schoolById,
     acceptPlacement,
     declinePlacement,
     markNotificationsRead,
+    raiseDispute,
   } = useApp()
   const [tab, setTab] = useState('dashboard')
+
+  // Dispute form state
+  const [showDisputeModal, setShowDisputeModal] = useState(false)
+  const [disputeAppId, setDisputeAppId] = useState('')
+  const [disputeType, setDisputeType] = useState<'Catchment' | 'Proof of Residence' | 'Placement Decision' | 'Other'>('Catchment')
+  const [disputeDescription, setDisputeDescription] = useState('')
+  const [disputeDocName, setDisputeDocName] = useState('')
 
   const email = session?.email ?? ''
   const myApps = useMemo(
@@ -49,6 +59,11 @@ export default function ParentPortal() {
   )
   const unread = myNotifs.filter((n) => !n.read).length
 
+  const myDisputes = useMemo(() => {
+    const appIds = myApps.map((a) => a.id)
+    return disputes.filter((d) => appIds.includes(d.reference))
+  }, [disputes, myApps])
+
   const tabsWithBadge = TABS.map((t) =>
     t.id === 'notifications' && unread > 0 ? { ...t, label: `Notifications (${unread})` } : t,
   )
@@ -58,8 +73,33 @@ export default function ParentPortal() {
     if (id === 'notifications' && unread > 0) markNotificationsRead(email)
   }
 
+  function resetDisputeForm() {
+    setDisputeAppId('')
+    setDisputeType('Catchment')
+    setDisputeDescription('')
+    setDisputeDocName('')
+  }
+
+  function handleSubmitDispute() {
+    if (!disputeDescription.trim()) {
+      toast.error('Please enter a description for your complaint.')
+      return
+    }
+    const appRef = disputeAppId || myApps[0]?.id
+    if (!appRef) {
+      toast.error('No valid application found.')
+      return
+    }
+
+    raiseDispute(appRef, disputeType, disputeDescription, disputeDocName || undefined)
+    toast.success(`Your dispute has been submitted. Reference: ${appRef}`)
+    setShowDisputeModal(false)
+    resetDisputeForm()
+  }
+
   return (
-    <PortalShell
+    <>
+      <PortalShell
       role="parent"
       roleLabel="Parent / Guardian Portal"
       tabs={tabsWithBadge}
@@ -67,7 +107,7 @@ export default function ParentPortal() {
       onTabChange={handleTab}
     >
       {tab === 'dashboard' && (
-        <div className="space-y-4">
+        <div className="space-y-6">
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-xl font-bold">My learners</h1>
@@ -75,10 +115,94 @@ export default function ParentPortal() {
                 Track each application from submission to a confirmed seat.
               </p>
             </div>
-            <Button onClick={() => setTab('apply')}>
-              <Plus className="size-4" /> New application
-            </Button>
+            <div className="flex items-center gap-2">
+              {myApps.length > 0 && (
+                <Button variant="outline" onClick={() => setShowDisputeModal(true)}>
+                  <AlertCircle className="size-4 mr-1.5" /> Raise Dispute
+                </Button>
+              )}
+              <Button onClick={() => setTab('apply')}>
+                <Plus className="size-4" /> New application
+              </Button>
+            </div>
           </div>
+
+          {/* Active disputes read-only status section */}
+          {myDisputes.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/10 p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  Active Disputes & Escalations
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Read-only tracking of submitted appeals. Parents cannot modify notes or details.
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {myDisputes.map((disp) => {
+                  const daysAgo = Math.max(
+                    0,
+                    Math.floor(
+                      (new Date('2026-07-13').getTime() - new Date(disp.opened).getTime()) /
+                        (1000 * 60 * 60 * 24),
+                    ),
+                  )
+                  return (
+                    <div
+                      key={disp.id}
+                      className="rounded-xl border border-border bg-card p-4 shadow-sm relative overflow-hidden space-y-3"
+                    >
+                      <div className="absolute right-0 top-0 bg-primary/10 text-primary text-[10px] font-bold px-2.5 py-1 rounded-bl-lg uppercase">
+                        {disp.id}
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-foreground text-sm">
+                          Reference: {disp.reference}
+                        </h3>
+                        <p className="text-[11px] text-muted-foreground">Type: {disp.type}</p>
+                      </div>
+                      <div className="space-y-1.5 text-xs text-foreground">
+                        <p>
+                          Your dispute is currently with:{' '}
+                          <span className="font-semibold text-primary">{disp.level}</span>
+                        </p>
+                        <p className="text-muted-foreground">
+                          Opened {daysAgo === 0 ? 'today' : daysAgo === 1 ? '1 day ago' : `${daysAgo} days ago`}
+                        </p>
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <span className="text-muted-foreground">Status:</span>
+                          <span
+                            className={cn(
+                              'font-bold px-2 py-0.5 rounded-full text-[10px] uppercase tracking-wide',
+                              disp.status === 'Open'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                : 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300',
+                            )}
+                          >
+                            {disp.status}
+                          </span>
+                        </div>
+                      </div>
+                      {disp.officer && disp.officer !== 'Unassigned' && (
+                        <p className="text-xs text-muted-foreground pt-2 border-t border-border/50">
+                          Assigned Officer:{' '}
+                          <span className="text-foreground font-medium">{disp.officer}</span>
+                        </p>
+                      )}
+                      {disp.resolutionNotes && (
+                        <div className="bg-muted/80 p-2.5 rounded-lg text-[11px] space-y-1">
+                          <span className="font-semibold text-foreground">Resolution Notes:</span>
+                          <p className="text-muted-foreground leading-relaxed">
+                            {disp.resolutionNotes}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {myApps.length === 0 ? (
             <EmptyState onApply={() => setTab('apply')} />
@@ -234,6 +358,113 @@ export default function ParentPortal() {
         </div>
       )}
     </PortalShell>
+
+      {showDisputeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-card p-6 shadow-lg border border-border space-y-4">
+            <div>
+              <h2 className="text-lg font-bold">Raise a Dispute / Escalation</h2>
+              <p className="text-sm text-muted-foreground">
+                Submit an appeal for decision review by the School or Directorate.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground text-left block">
+                  Application Reference
+                </label>
+                {myApps.length === 1 ? (
+                  <input
+                    type="text"
+                    disabled
+                    value={myApps[0].id}
+                    className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-muted text-sm"
+                  />
+                ) : (
+                  <select
+                    value={disputeAppId}
+                    onChange={(e) => setDisputeAppId(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-card text-sm"
+                  >
+                    <option value="">-- Select Application --</option>
+                    {myApps.map((app) => (
+                      <option key={app.id} value={app.id}>
+                        {app.id} - {app.learner.firstName} {app.learner.lastName} ({app.learner.grade})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground text-left block">
+                  Complaint Type
+                </label>
+                <select
+                  value={disputeType}
+                  onChange={(e) => setDisputeType(e.target.value as any)}
+                  className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-card text-sm"
+                >
+                  <option value="Catchment">Catchment Area Issue</option>
+                  <option value="Proof of Residence">Proof of Residence Issue</option>
+                  <option value="Placement Decision">Placement Decision Issue</option>
+                  <option value="Other">Other / General Appeal</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground text-left block">
+                  Description
+                </label>
+                <textarea
+                  value={disputeDescription}
+                  onChange={(e) => setDisputeDescription(e.target.value)}
+                  placeholder="Explain why you are raising a dispute..."
+                  rows={4}
+                  className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-card text-sm resize-none focus:outline-primary"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground text-left block">
+                  Supporting Documents (Optional)
+                </label>
+                <div className="mt-1 flex items-center justify-between gap-2 border border-dashed border-border p-3 rounded-lg bg-muted/30">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground">
+                      {disputeDocName || 'No document selected'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDisputeDocName('supporting_dispute_document.pdf')}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Attach Mock File
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowDisputeModal(false)
+                  resetDisputeForm()
+                }}
+              >
+                Cancel
+              </Button>
+              <Button onClick={handleSubmitDispute}>
+                Submit Dispute
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

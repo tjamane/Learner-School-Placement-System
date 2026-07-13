@@ -14,11 +14,14 @@ import {
   X,
   FileText,
   Plus,
+  HeartHandshake,
+  Paperclip,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useApp } from '@/lib/store'
 import { GRADES, REGIONS, SUBURBS } from '@/lib/data'
-import type { Application } from '@/lib/types'
+import { SEN_CATEGORIES } from '@/lib/types'
+import type { Application, SenInfo, SenCategory } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -36,8 +39,9 @@ const STEPS = [
   { id: 1, label: 'Guardian', icon: UserCog },
   { id: 2, label: 'Address', icon: MapPin },
   { id: 3, label: 'Preferences', icon: ListOrdered },
-  { id: 4, label: 'Documents', icon: Upload },
-  { id: 5, label: 'Review', icon: ClipboardCheck },
+  { id: 4, label: 'SEN', icon: HeartHandshake },
+  { id: 5, label: 'Documents', icon: Upload },
+  { id: 6, label: 'Review', icon: ClipboardCheck },
 ]
 
 type Learner = Application['learner']
@@ -75,6 +79,11 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
   const [preferences, setPreferences] = useState<string[]>([])
   const [documents, setDocuments] = useState<string[]>([])
   const [hasSibling, setHasSibling] = useState(false)
+
+  // SEN state
+  const [hasSen, setHasSen] = useState(false)
+  const [senCategory, setSenCategory] = useState<SenCategory>('Visual')
+  const [senDocAttached, setSenDocAttached] = useState(false)
 
   function validateStep(): boolean {
     if (step === 0) {
@@ -133,6 +142,32 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
     else toast.info('All sample documents already added.')
   }
 
+  function attachSenDocument() {
+    if (senDocAttached) {
+      toast.info('SEN document already attached.')
+      return
+    }
+    setSenDocAttached(true)
+    setDocuments((d) =>
+      d.includes('sen-supporting-document.pdf') ? d : [...d, 'sen-supporting-document.pdf'],
+    )
+    toast.success('SEN supporting document attached.')
+  }
+
+  function removeSenDocument() {
+    setSenDocAttached(false)
+    setDocuments((d) => d.filter((x) => x !== 'sen-supporting-document.pdf'))
+  }
+
+  function buildSenInfo(): SenInfo | undefined {
+    if (!hasSen) return { hasSen: false }
+    return {
+      hasSen: true,
+      category: senCategory,
+      supportingDocument: senDocAttached ? 'sen-supporting-document.pdf' : undefined,
+    }
+  }
+
   function handleSubmit() {
     const id = submitApplication({
       learner,
@@ -141,6 +176,7 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
       preferences,
       documents,
       hasSibling,
+      sen: buildSenInfo(),
     })
     toast.success(`Application ${id} submitted!`)
     onDone()
@@ -425,8 +461,121 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
           </div>
         )}
 
-        {/* Step 4: Documents */}
+        {/* Step 4: SEN */}
         {step === 4 && (
+          <div className="space-y-5">
+            {/* Header */}
+            <div className="flex items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 p-4 dark:border-violet-800/40 dark:bg-violet-950/20">
+              <HeartHandshake className="mt-0.5 size-5 shrink-0 text-violet-600 dark:text-violet-400" />
+              <div>
+                <p className="text-sm font-semibold text-violet-900 dark:text-violet-200">
+                  Special Educational Needs (SEN)
+                </p>
+                <p className="mt-0.5 text-xs text-violet-700 dark:text-violet-400">
+                  If your child has a recognised SEN, declaring it here allows schools to allocate
+                  the appropriate support and reserved places.
+                </p>
+              </div>
+            </div>
+
+            {/* Yes / No toggle */}
+            <div className="space-y-2">
+              <Label>Does this learner have Special Educational Needs?</Label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHasSen(false)}
+                  className={cn(
+                    'flex-1 rounded-xl border py-3 text-sm font-semibold transition-all',
+                    !hasSen
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card text-muted-foreground hover:border-primary/40',
+                  )}
+                >
+                  No
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHasSen(true)}
+                  className={cn(
+                    'flex-1 rounded-xl border py-3 text-sm font-semibold transition-all',
+                    hasSen
+                      ? 'border-violet-600 bg-violet-600 text-white shadow-sm'
+                      : 'border-border bg-card text-muted-foreground hover:border-violet-400',
+                  )}
+                >
+                  Yes
+                </button>
+              </div>
+            </div>
+
+            {/* Animated reveal when Yes */}
+            {hasSen && (
+              <div className="space-y-4 rounded-xl border border-violet-200 bg-violet-50/50 p-4 dark:border-violet-800/40 dark:bg-violet-950/10">
+                {/* Category picklist */}
+                <Field label="SEN Category">
+                  <Select
+                    value={senCategory}
+                    onValueChange={(v) => setSenCategory(v as SenCategory)}
+                  >
+                    <SelectTrigger className="w-full border-violet-300 focus:ring-violet-500">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SEN_CATEGORIES.map((cat) => (
+                        <SelectItem key={cat} value={cat}>
+                          {cat}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+
+                {/* Dummy document upload */}
+                <div className="space-y-2">
+                  <Label>Supporting Document</Label>
+                  {senDocAttached ? (
+                    <div className="flex items-center justify-between rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm dark:bg-violet-950/30">
+                      <span className="flex items-center gap-2 text-violet-700 dark:text-violet-300">
+                        <FileText className="size-4" />
+                        sen-supporting-document.pdf
+                      </span>
+                      <button
+                        type="button"
+                        onClick={removeSenDocument}
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label="Remove SEN document"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={attachSenDocument}
+                      className="flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed border-violet-300 bg-white p-5 text-sm text-violet-600 transition-colors hover:border-violet-500 hover:bg-violet-50 dark:bg-transparent dark:hover:bg-violet-950/20"
+                    >
+                      <Paperclip className="size-5" />
+                      <span className="font-medium">+ Attach SEN supporting document</span>
+                      <span className="text-xs text-muted-foreground">
+                        (Prototype: click to simulate upload)
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!hasSen && (
+              <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+                No SEN declared — you can continue to the next step.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Step 5: Documents */}
+        {step === 5 && (
           <div>
             <p className="mb-3 text-sm text-muted-foreground">
               Upload supporting documents. This is a prototype — use the button to add sample files.
@@ -443,15 +592,38 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
               {documents.map((doc) => (
                 <li
                   key={doc}
-                  className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+                  className={cn(
+                    'flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2 text-sm',
+                    doc === 'sen-supporting-document.pdf'
+                      ? 'border-violet-300 bg-violet-50 dark:bg-violet-950/20'
+                      : 'border-border',
+                  )}
                 >
                   <span className="flex items-center gap-2">
-                    <FileText className="size-4 text-primary" />
+                    <FileText
+                      className={cn(
+                        'size-4',
+                        doc === 'sen-supporting-document.pdf'
+                          ? 'text-violet-600'
+                          : 'text-primary',
+                      )}
+                    />
                     {doc}
+                    {doc === 'sen-supporting-document.pdf' && (
+                      <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-900 dark:text-violet-300">
+                        SEN
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setDocuments((d) => d.filter((x) => x !== doc))}
+                    onClick={() => {
+                      if (doc === 'sen-supporting-document.pdf') {
+                        removeSenDocument()
+                      } else {
+                        setDocuments((d) => d.filter((x) => x !== doc))
+                      }
+                    }}
                     className="text-muted-foreground hover:text-destructive"
                     aria-label={`Remove ${doc}`}
                   >
@@ -463,8 +635,8 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
           </div>
         )}
 
-        {/* Step 5: Review */}
-        {step === 5 && (
+        {/* Step 6: Review */}
+        {step === 6 && (
           <div className="space-y-4">
             <ReviewBlock title="Learner">
               {learner.firstName} {learner.lastName} · {learner.gender} · {learner.nationality}
@@ -490,6 +662,36 @@ export function ApplicationWizard({ onDone }: { onDone: () => void }) {
                 </span>
               )}
             </ReviewBlock>
+
+            {/* SEN review block */}
+            <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3 dark:border-violet-800/40 dark:bg-violet-950/10">
+              <p className="text-xs font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
+                Special Educational Needs (SEN)
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-foreground">
+                {hasSen ? (
+                  <>
+                    <span className="font-semibold text-violet-700 dark:text-violet-300">Yes</span>
+                    {' · '}Category:{' '}
+                    <span className="font-medium">{senCategory}</span>
+                    {senDocAttached ? (
+                      <>
+                        {' · '}
+                        <span className="text-success">Document attached</span>
+                      </>
+                    ) : (
+                      <>
+                        {' · '}
+                        <span className="text-warning-foreground">No document uploaded</span>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">No SEN declared</span>
+                )}
+              </p>
+            </div>
+
             <ReviewBlock title="Documents">
               {documents.length === 0 ? 'None' : documents.join(', ')}
             </ReviewBlock>

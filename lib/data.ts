@@ -4,6 +4,7 @@ import type {
   Notification,
   ParentAccount,
   School,
+  DisputeCase,
 } from './types'
 
 export const GRADES = [
@@ -31,13 +32,20 @@ export const SUBURBS = [
   'Hochland Park',
 ]
 
-const seat = (capacity: number, filled: number) => ({ capacity, filled })
+const seat = (
+  capacity: number,
+  filled: number,
+  senCapacity?: number,
+  senFilled?: number,
+) => ({ capacity, filled, senCapacity, senFilled })
 
 function gradeMap(entries: Record<string, [number, number]>) {
   const out: School['grades'] = {}
   for (const g of GRADES) {
     const e = entries[g] ?? [100, 60]
-    out[g] = seat(e[0], e[1])
+    // SEN quota ≈ 10% of capacity (min 5)
+    const senCap = Math.max(5, Math.round(e[0] * 0.1))
+    out[g] = seat(e[0], e[1], senCap, 0)
   }
   return out
 }
@@ -191,8 +199,9 @@ export const SEED_APPLICATIONS: Application[] = [
       region: 'Khomas',
     },
     preferences: ['eros-primary', 'windhoek-primary'],
-    documents: ['birth-certificate.pdf'],
+    documents: ['birth-certificate.pdf', 'sen-supporting-document.pdf'],
     hasSibling: true,
+    sen: { hasSen: true, category: 'Visual', supportingDocument: 'sen-supporting-document.pdf' },
     submittedAt: now - 5 * day,
     status: 'Submitted',
     assignedSchoolId: null,
@@ -257,8 +266,9 @@ export const SEED_APPLICATIONS: Application[] = [
       region: 'Khomas',
     },
     preferences: ['khomasdal-primary', 'delta-primary'],
-    documents: ['birth-certificate.pdf'],
+    documents: ['birth-certificate.pdf', 'sen-supporting-document.pdf'],
     hasSibling: false,
+    sen: { hasSen: true, category: 'Hearing', supportingDocument: 'sen-supporting-document.pdf' },
     submittedAt: now - 3 * day,
     status: 'Validation',
     assignedSchoolId: null,
@@ -366,3 +376,33 @@ export const SEED_EXCEPTIONS: ExceptionCase[] = [
     createdAt: now - 2 * day,
   },
 ]
+
+export const SEED_DISPUTES: DisputeCase[] = [
+  {
+    id: 'DISP-3001',
+    reference: 'APP-1001',
+    type: 'Placement Decision',
+    description: 'We prefer Eros Primary instead of Windhoek Primary due to distance.',
+    level: 'School',
+    officer: 'Unassigned',
+    opened: '2026-07-10',
+    targetResolution: '2026-07-17',
+    resolutionNotes: '',
+    status: 'Open',
+    targetSchoolId: 'windhoek-primary',
+  },
+  {
+    id: 'DISP-3002',
+    reference: 'APP-1004',
+    type: 'Proof of Residence',
+    description: 'Utility bill submitted was not processed, catchment zone is correct.',
+    level: 'Directorate',
+    officer: 'John Smith',
+    opened: '2026-07-05',
+    targetResolution: '2026-07-12',
+    resolutionNotes: 'Awaiting directorate catchment override.',
+    status: 'Open',
+    targetSchoolId: 'khomasdal-primary',
+  },
+]
+
